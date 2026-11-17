@@ -1,11 +1,285 @@
-_AppVersion = "0.13.40";;
+/*=============================================================================
+TABLE DES MATIÈRES — APP.FORMULAS
+===============================================================================
+01 — MÉTADONNÉES DE L’APPLICATION
+    • _AppVersion
+        Numéro de version courant de l’application.
+    • _AppName
+        Nom fonctionnel utilisé dans l’interface et les notifications.
+    • _AppLink
+        Lien d’accès à l’application issu de la configuration d’environnement.
+02 — ÉNUMÉRATIONS FONDAMENTALES
+    • _FieldSource
+        Sources autorisées pour les champs texte : liste ou saisie libre.
+    • _TypeDemande
+        Catalogue des types de demandes gérés par l’application.
+    • _DocumentCategory
+        Catalogue des catégories de documents métier.
+    • _ActionOnForm
+        Catalogue des actions disponibles dans l’écran de détail.
+    • _ActionOnList
+        Catalogue des actions et processus disponibles dans l’écran principal.
+    • _FilterToApply
+        Catalogue des stratégies de filtrage de la liste des demandes.
+03 — ACTEURS ET AUTORISATIONS
+    • _Acteur
+        Configuration des rôles DFA et DAC, de leur affichage et de leurs droits.
+04 — CONFIGURATION DES TYPES DE DEMANDES
+    • _TypeDemandeConfigTable
+        Configuration UI et métier associée à chaque type de demande.
+05 — RÉFÉRENTIEL DES STATUTS
+    • _StatusGeneral
+        Catalogue des grandes phases fonctionnelles du workflow.
+    • _StatusKey
+        Catalogue des identifiants techniques stables des statuts.
+    • _StatusDetail
+        Catalogue des libellés métier affichés pour les statuts.
+06 — RÉFÉRENTIEL DES ÉTAPES MÉTIER
+    • _ProcessStepMain
+        Catalogue des macro-étapes du parcours métier.
+    • _ProcessStepKey
+        Catalogue des identifiants techniques des étapes métier.
+    • _ProcessStepMainConfigTable
+        Configuration de l’ordre d’affichage des macro-étapes.
+    • _ProcessStepConfigTable
+        Configuration détaillée des étapes affichées dans le parcours.
+07 — CONFIGURATION DU MOTEUR D’ÉTAT
+    • _StatutConfigTable
+        Configuration des comportements associés à chaque statut.
+08 — CONFIGURATION DE LA LISTE DES DEMANDES
+    • _DemandesFieldName
+        Catalogue des noms internes des champs des demandes.
+    • _tblDemandesFieldCatalog
+        Configuration des colonnes de la liste principale des demandes.
+09 — ÉTAT DE LA SÉLECTION
+    • _MultiSelectOnDemandes
+        Indique si plusieurs demandes sont sélectionnées.
+    • _SingleSelectOnDemandes
+        Indique si une seule demande est sélectionnée.
+    • _NoSelectOnDemandes
+        Indique si aucune demande n’est sélectionnée.
+10 — TEXTES ET ÉLÉMENTS D’INTERFACE
+    • _Decision
+        Catalogue des principales décisions utilisées dans les processus métier.
+    • _txtMessage
+        Catalogue des messages UI, des erreurs et des contenus d’e-mails.
+    • _Emoji
+        Catalogue des pictogrammes utilisés dans l’interface.
+11 — TYPES PERSONNALISÉS
+    • _TypeStatut
+        Structure d’un statut général et détaillé, actuellement non utilisée.
+    • _TypeIDList
+        Structure des demandes reçues par les fonctions de traitement.
+12 — FONCTIONS UTILITAIRES
+    • _DACEmailList()
+        Construit la liste de diffusion DAC.
+    • _DFAEmailList(MySpw)
+        Construit la liste de diffusion DFA correspondant à un SPW.
+13 — FONCTIONS MÉTIER
+    • fxLogStatusHistory(...)
+        Historise le statut et l’étape métier d’une ou plusieurs demandes.
+=============================================================================*/
+
+/*##############################################################################
+01 — MÉTADONNÉES DE L’APPLICATION
+Centralise les métadonnées générales de l’application : 
+    - son numéro de version,
+    - son nom fonctionnel  
+    - son lien d’accès issu de la configuration d’environnement.
+Ces valeurs sont réutilisées dans l’interface, les notifications et les e-mails.
+###############################################################################*/
+_AppVersion = "0.13.41";;
 _AppName = "Promotion Encadrement";;
 _AppLink = vvAppConfig.AppUrl;;
 
-/*######### CONFIGURATION : Acteurs (DFA / DAC) ##################################
-Centralise les métadonnées d'affichage des acteurs (icônes, libellés, couleurs) ainsi 
-que les listes de distribution, de permissions d'actions et de catégories de documents 
-autorisées pour garantir la cohérence UI et les contrôles d'accès métiers.
+/*##############################################################################
+02 — RÉFÉRENTIELS FONDAMENTAUX
+Centralise les constantes utilisées dans la configuration de l’application :
+    - sources de données des champs, 
+    - types de demandes, 
+    - catégories documentaires,
+    - actions métier 
+    - stratégies de filtrage.
+Ces référentiels fournissent des valeurs stables, facilitent l’autocomplétion
+et limitent la duplication de chaînes de caractères dans les formules.
+###############################################################################*/
+/*------------------------------------------------------------------------------
+02.1 — SOURCES DES CHAMPS TEXTE
+Définit si la valeur d’un champ provient d’un référentiel contrôlé ou d’une
+saisie libre effectuée par l’utilisateur.
+Valeurs :
+    • List
+      Valeur issue d’un référentiel, par exemple la liste AIRH_ListeRaisons.
+    • FreeText
+      Valeur saisie librement par l’utilisateur.
+------------------------------------------------------------------------------*/
+_FieldSource = {
+    List:       "List";
+    FreeText:   "FreeText"
+};;
+
+/*------------------------------------------------------------------------------
+02.2 — TYPES DE DEMANDES
+Centralise les libellés officiels des types de demandes réutilisables dans
+les configurations et les formules de l’application.
+Ce référentiel permet :
+    • de garantir l’intégrité des valeurs ;
+    • d’éviter la duplication des libellés ;
+    • de limiter les erreurs de saisie ;
+    • de faciliter l’autocomplétion ;
+------------------------------------------------------------------------------*/
+_TypeDemande = {
+    DemandeDV:      "Demande de DV";
+    DemandeFF:      "Demande de FF";
+    FinFF:          "Fin de FF";
+    DemandeAI:      "Demande de AI";
+    FinAI:          "Fin de AI";
+    DemandeMission: "Demande de Mission";
+    FinMission:     "Fin de mission";
+    // Valeur technique utilisée uniquement pour afficher tous les types dans l’interface de sélection. 
+    // Elle ne représente pas un type de demande réel
+    All :           "Tous les Types" 
+};;
+
+/*------------------------------------------------------------------------------
+02.3 — CATÉGORIES DOCUMENTAIRES
+Centralise les catégories officielles de documents réutilisables dans
+les configurations et les formules de l’application.
+Ce référentiel permet :
+    • de garantir l’intégrité des valeurs ;
+    • d’éviter la duplication des libellés ;
+    • de limiter les erreurs de saisie ;
+    • de faciliter l’autocomplétion ;
+    • de configurer les documents autorisés par acteur et par statut.
+------------------------------------------------------------------------------*/
+_DocumentCategory = {
+    DemandeCODI :   "Décision CODI demande";
+    FichePoste :    "Fiche de poste";
+    Criteres :      "Critères pondérés";
+    ReaffectPV:     "PV désignation réaffectation";
+    NotifGW:        "Notification GW";
+    PVProvisoire:   "PV provisoire";
+    PVDefinitif:    "PV définitif";
+    ArreteDesign:   "Arrêté de désignation signé";
+    ArreteRecept:   "Accusé de réception";
+    ArreteRefusGW:  "Notification de refus GW"
+};;
+
+/*---------------------------------------------------------
+02.4 — ACTIONS DE L’ÉCRAN DE DÉTAIL
+Centralise les actions disponibles dans le formulaire d’une demande sous forme d'énumération (constantes).
+Ce référentiel permet :
+    • de garantir l’intégrité des valeurs ;
+    • d’éviter la duplication des libellés ;
+    • de limiter les erreurs de saisie ;
+    • de faciliter l’autocomplétion ;
+    • uniformiser le comportement des boutons et processus.
+Cette énumération est notamment utilisée pour :
+    • définir les actions autorisées par rôle via _Acteur.[Role].Actions ;
+    • définir les actions autorisées par statut via _StatutConfigTable.[StatutDetail].Actions ;
+    • configurer la propriété Action des composants personnalisés cmpActBtnXXX présents dans l'écran de détail afin de piloter leur comportement.
+Note : 
+    • [TECHNICAL DEBT] Certaines actions sont encore interprétées directement par des boutons
+      standards afin d’en configurer dynamiquement le comportement.
+----------------------------------------------------------*/
+_ActionOnForm = {
+    Save :          "Enregistrer" ;
+    Create :        "Créer" ;
+    SendDAC :       "Envoyer" ;
+    AddDoc :        "Ajouter un document" ;
+    Delete :        "Supprimer" ;
+    DACRefuse :     "Refuser" ;
+    DACValidate :   "Valider" ;
+    DirCandRetenu:  "Candidat retenu" ;
+    DirCandNonRet:  "Candidat non retenu";
+    CostraRefus:    "Refus Costra";
+    CODICandSelect: "Candidat sélectionné";
+    PromAppro:      "Approbation GW";
+    PromRefus:      "Refus GW"
+};;
+/*---------------------------------------------------------
+02.5 — ACTIONS ET PROCESSUS DE L’ÉCRAN PRINCIPAL
+Centralise les actions et processus disponibles depuis la liste principale des demandes sous forme d'énumération (constantes).
+Ce référentiel permet :
+    • garantir l'intégrité des données,
+    • éviter les erreurs de saisie,
+    • faciliter l'autocomplétion,
+    • assurer une configuration cohérente des processus métier.
+Cette énumération est notamment utilisée pour :
+    • définir les actions autorisées par rôle via _Acteur.[Role].Actions ;
+    • définir les actions autorisées par statut via _StatutConfigTable.[StatutDetail].Actions ;
+    • configurer la propriété Action des composants personnalisés cmpActBtnXXX présents dans l'écran principal ;
+    • alimenter vcCurrentProcess afin d'identifier le processus actif ;
+    • piloter le moteur de processus et différents comportements de l'interface.
+Selon le processus courant, les valeurs de _ActionOnList peuvent notamment
+influencer ou piloter :
+    • l'affichage des conteneurs de processus (Visible) ;
+    • le rechargement des données de l'écran principal (ScreenMain.OnVisible) ;
+    • le filtrage des demandes affichées dans dlstDemandes_M ;
+    • le type de sélection (None / Single / Multiple) de dlstDemandes_M ;
+    • certaines procédures de navigation de retour (écran Document);
+    • d'autres comportements dépendants du contexte du processus.
+Note : 
+    • [TECHNICAL DEBT] plusieurs contrôles de l'interface interprètent encore directement
+    vcCurrentProcess afin d'adapter leur comportement.
+    Cette logique correspond à un modèle de "comportement déduit par les contrôles".
+    • [TECHNICAL DEBT] certaines implémentations utilisent encore _ActionOnList pour :
+        * piloter l'avancement d'étapes dans dlstDemandes_M.OnChange ;
+        * appliquer des filtres spécifiques dans dlstDemandes_M.Items ;
+        * adapter le SelectionType de dlstDemandes_M.
+----------------------------------------------------------*/
+_ActionOnList = {
+    Filtrer :       "Filtrer" ;    
+    Archive :       "Archive" ; 
+    NewDemande :    "Créer" ;        
+    Consulter :     "Consulter" ;
+    Finaliser :     "Finaliser brouillon / Corriger";         
+    Modifier :      "Modifier" ;            
+    AddDoc :        "Ajouter un document (Batch)" ; 
+    SendDAC:        "Envoyer à la DAC";
+    DACValider:     "Validation DAC";
+    CreateLot :     "Constituer un lot" ; 
+    DirCandid :     "Réceptionner candidatures";
+    DirNoCand :     "Pas de candidature réaffectation" ; 
+    DirAudition :   "Audition/Codi réaffectation" ;
+    SendNoteGW :    "Envoyer Note GW";
+    CostraAppro :   "Approbation Costra";
+    CostraDecision: "Décision Costra";
+    GWDecision:     "Décision GW";
+    CandAppelSend:  "Appel candidature";
+    CandSendDFA :   "Envoi candidature";
+    CandAudit:      "Fixer date audition";
+    CODIDecision :  "Décision du CODI";
+    PromRedaction:  "Rédiger l'arrêté/note";
+    PromEnvoi :     "Envoi arrêté/note";
+    PromReception:  "Réceptionner décision GW"
+};;
+
+/*------------------------------------------------------------------------------
+02.6 — STRATÉGIES DE FILTRAGE DES DEMANDES
+Centralise les modes de filtrage particuliers applicables à dlstDemandes_M à partir de la variable vcApplyFilter.
+Stratégies :
+    • Action courante [DEPRECATED]
+        Le filtre utilise directement une valeur de _ActionOnList. Aucune valeur supplémentaire ne doit être déclarée dans _FilterToApply.
+    • _DynamicOnStatus
+        Le filtre est construit à partir des statuts présents dans la variable vcApplyFilterOnStatus.
+    • Filtre spécifique
+        Le comportement est implémenté directement dans dlstDemandes_M.Items lorsqu’il ne correspond à aucune stratégie générique.
+------------------------------------------------------------------------------*/
+
+// Listes des valeur possible pour la variable vcApplyFilter qui détermine les filtre appliqué dynamiquement à la liste des Demandes dans dlstDemandes_M
+_FilterToApply = {
+    _DynamicOnStatus:     "_DynamicOnStatus"
+};;
+
+/*##############################################################################
+03 — ACTEURS ET AUTORISATIONS
+Centralise la configuration des acteurs DFA et DAC : 
+    - identifiant, libellé, icône et couleurs d’affichage. 
+Définit également, pour chaque acteur : 
+    - les actions autorisées 
+    - les catégories de documents accessibles 
+afin d’assurer la cohérence de l’interface et l’application des règles d’autorisation métier.
 ###############################################################################*/
 _Acteur = {
     DFA : {
@@ -56,37 +330,6 @@ _Acteur = {
                         _DocumentCategory.ArreteDesign;_DocumentCategory.ArreteRecept;_DocumentCategory.ArreteRefusGW
                     ]
     }
-};;
-
-
-
-/*######### CONFIGURATION : Demandes Type #######################################
-Keeps a single, official list of 'Demande' types 
-so screens can resolve the current type once into vcTypeDemandeConfig 
-and then reuse its properties safely (easy to read for newbies, autocomplete-friendly, fewer typos).
-###############################################################################*/
-
-/* -----------------------------------------------------------------------------
-Enum: possible sources for "text-like" fields
-    - List     : value must come from a controlled vocabulary 
-                (reference list, ex : SP list AIRH_ListeRaisons)
-    - FreeText : value is entered manually by the user
------------------------------------------------------------------------------*/
-_FieldSource = {
-    List:       "List";
-    FreeText:   "FreeText"
-};;
-
-// Centralizes the official 'Demande' type labels as constants so the app can reference them via autocomplete (no repeated strings / fewer typos).
-_TypeDemande = {
-    DemandeDV:      "Demande de DV";
-    DemandeFF:      "Demande de FF";
-    FinFF:          "Fin de FF";
-    DemandeAI:      "Demande de AI";
-    FinAI:          "Fin de AI";
-    DemandeMission: "Demande de Mission";
-    FinMission:     "Fin de mission";
-    All :           "Tous les Types" // Valeur supplémentaire fictive affichée dans l'onglet de selection du type de demande
 };;
 
 /* -----------------------------------------------------------------------------
@@ -159,129 +402,8 @@ _TypeDemandeConfigTable =
         }
     );;
     
-/*---------------------------------------------------------
- Centralise les types officiels de catégories de documents 
- sous forme d'énumération (constantes) pour : 
-  - garantir l'intégrité des données, 
-  - éviter les erreurs de saisie,
-  - faciliter l'autocomplétion.
-----------------------------------------------------------*/
-_DocumentCategory = {
-    DemandeCODI :   "Décision CODI demande";
-    FichePoste :    "Fiche de poste";
-    Criteres :      "Critères pondérés";
-    ReaffectPV:     "PV désignation réaffectation";
-    NotifGW:        "Notification GW";
-    PVProvisoire:   "PV provisoire";
-    PVDefinitif:    "PV définitif";
-    ArreteDesign:   "Arrêté de désignation signé";
-    ArreteRecept:   "Accusé de réception";
-    ArreteRefusGW:  "Notification de refus GW"
-};;
-/*---------------------------------------------------------
-Centralise les actions disponibles dans les formulaires (écran de détail) 
-sous forme d'énumération (constantes) pour :
-    - garantir l'intégrité des données,
-    - éviter les erreurs de saisie,
-    - faciliter l'autocomplétion,
-    - uniformiser le comportement des boutons et processus.
-
-Cette énumération est notamment utilisée pour :
-    - définir les actions autorisées par rôle via _Acteur.[Role].Actions ;
-    - définir les actions autorisées par statut via _StatutConfigTable.[StatutDetail].Actions ;
-    - configurer la propriété Action des composants personnalisés cmpActBtnXXX 
-        présents dans l'écran de détail afin de piloter leur comportement.
-
-Note : 
-    -[TECHNICAL DEBT] certaines actions sont encore utilisées directement dans des boutons standards 
-        afin d'en configurer dynamiquement le comportement.
-----------------------------------------------------------*/
-_ActionOnForm = {
-    Save :          "Enregistrer" ;
-    Create :        "Créer" ;
-    SendDAC :       "Envoyer" ;
-    AddDoc :        "Ajouter un document" ;
-    Delete :        "Supprimer" ;
-    DACRefuse :     "Refuser" ;
-    DACValidate :   "Valider" ;
-    DirCandRetenu:  "Candidat retenu" ;
-    DirCandNonRet:  "Candidat non retenu";
-    CostraRefus:    "Refus Costra";
-    CODICandSelect: "Candidat sélectionné";
-    PromAppro:      "Approbation GW";
-    PromRefus:      "Refus GW"
-};;
-/*---------------------------------------------------------
-Centralise les actions et processus disponibles depuis l'écran principal
-sous forme d'énumération (constantes) pour :
-    - garantir l'intégrité des données,
-    - éviter les erreurs de saisie,
-    - faciliter l'autocomplétion,
-    - assurer une configuration cohérente des processus métier.
-
-Cette énumération est notamment utilisée pour :
-    - définir les actions autorisées par rôle via _Acteur.[Role].Actions ;
-    - définir les actions autorisées par statut via _StatutConfigTable.[StatutDetail].Actions ;
-    - configurer la propriété Action des composants personnalisés cmpActBtnXXX
-      présents dans l'écran principal ;
-    - alimenter vcCurrentProcess afin d'identifier le processus actif ;
-    - piloter le moteur de processus et différents comportements de l'interface.
-
-Selon le processus courant, les valeurs de _ActionOnList peuvent notamment
-influencer ou piloter :
-    - l'affichage des conteneurs de processus (Visible) ;
-    - le rechargement des données de l'écran principal (ScreenMain.OnVisible) ;
-    - le filtrage des demandes affichées dans dlstDemandes_M ;
-    - le type de sélection (None / Single / Multiple) de dlstDemandes_M ;
-    - certaines procédures de navigation de retour (écran Document);
-    - d'autres comportements dépendants du contexte du processus.
-
-Note : 
-    - [TECHNICAL DEBT] plusieurs contrôles de l'interface interprètent encore directement
-    vcCurrentProcess afin d'adapter leur comportement.
-    Cette logique correspond à un modèle de "comportement déduit par les contrôles".
-    - [TECHNICAL DEBT] certaines implémentations utilisent encore _ActionOnList pour :
-        * piloter l'avancement d'étapes dans dlstDemandes_M.OnChange ;
-        * appliquer des filtres spécifiques dans dlstDemandes_M.Items ;
-        * adapter le SelectionType de dlstDemandes_M.
-----------------------------------------------------------*/
-_ActionOnList = {
-    Filtrer :       "Filtrer" ;    
-    Archive :       "Archive" ; 
-    NewDemande :    "Créer" ;        
-    Consulter :     "Consulter" ;
-    Finaliser :     "Finaliser brouillon / Corriger";         
-    Modifier :      "Modifier" ;            
-    AddDoc :        "Ajouter un document (Batch)" ; 
-    SendDAC:        "Envoyer à la DAC";
-    DACValider:     "Validation DAC";
-    CreateLot :     "Constituer un lot" ; 
-    DirCandid :     "Réceptionner candidatures";
-    DirNoCand :     "Pas de candidature réaffectation" ; 
-    DirAudition :   "Audition/Codi réaffectation" ;
-    SendNoteGW :    "Envoyer Note GW";
-    CostraAppro :   "Approbation Costra";
-    CostraDecision: "Décision Costra";
-    GWDecision:     "Décision GW";
-    CandAppelSend:  "Appel candidature";
-    CandSendDFA :   "Envoi candidature";
-    CandAudit:      "Fixer date audition";
-    CODIDecision :  "Décision du CODI";
-    PromRedaction:  "Rédiger l'arrêté/note";
-    PromEnvoi :     "Envoi arrêté/note";
-    PromReception:  "Réceptionner décision GW"
-};;
 
 
-// Listes des valeur possible pour la variable vcApplyFilter qui détermine les filtre appliqué dynamiquement à la liste des Demandes dans dlstDemandes_M
-_FilterToApply = {
-    //# CAS 1 : Souvent le code des filtre  appliquer sera le meme que l'action dans ActionOnList et ne sera donc pas déclarer ici
-    // voir _ActionOnList
-    //# CAS 2 : Un filtre est appliqué sur base du ou des status (details) présent dans la variable : vcApplyFilterOnStatus
-    _DynamicOnStatus:     "_DynamicOnStatus"
-    //# CAS 3 : Filtre entièrement paramétrisable dans dlstDemandes_M.Items
-
-};;
 
 // Main Status (high-level)
 _StatusGeneral = {
@@ -1552,12 +1674,7 @@ _DemandesFieldName = {
     RecordSelected          : "RecordSelected"
 };;
 
-_Decision = {
-    Validée : "Validée";
-    Refusée : "Refusée";
-    DirNoCand : "Pas de candidature réaffectation";
-    DirAudition :  "Audition/Codi réaffectation"
-};;
+
 
 // Défini le catalogue de colonnes par défaut pour la table 'Demandes' (libellés, largeurs, ordre et visibilité par rôle)
 // Sert de base pour la propriété columns_Items du contrôle FluentDetailsList
@@ -1685,6 +1802,12 @@ _SingleSelectOnDemandes = CountRows(dlstDemandes_M.SelectedItems) = 1 ;;
 _NoSelectOnDemandes = CountRows(dlstDemandes_M.SelectedItems) = 0 ;;
 
 
+_Decision = {
+    Validée : "Validée";
+    Refusée : "Refusée";
+    DirNoCand : "Pas de candidature réaffectation";
+    DirAudition :  "Audition/Codi réaffectation"
+};;
 
 _txtMessage = {
     PlaceHolderForField :       
