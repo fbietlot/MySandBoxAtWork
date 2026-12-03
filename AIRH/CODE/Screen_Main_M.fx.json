@@ -5,7 +5,7 @@ Screens:
         =Concurrent(
             If(IsEmpty(ccTypeDeDemande),
                 ClearCollect(ccTypeDeDemande, 
-                                Choices([@AIRH_SPList_Demandes].'Type de demande')
+                                Filter( Choices([@AIRH_SPList_Demandes].'Type de demande'), Value in ShowColumns( _TypeDemandeConfigTable, Type))
                 )
             ),
             If(IsEmpty(ccCategorieDocument),
@@ -622,7 +622,7 @@ Screens:
                                           );
 
                                           Reset(inpNumLot_M);
-                                          Reset(steCreateLotDirReaffFinConsult_M);
+                                          Reset(dteCreateLotDirReaffFinConsult_M);
 
                                           // Prepare la selection par defaut
                                           UpdateIf(ccDemandes,
@@ -1580,7 +1580,7 @@ Screens:
                                     OnAlreadyRunning: =Select(btnGenericExitProcess_M); //Arrêter Le processus
                                     OnAvailable: "=// ## Logique métier de lancemnt d'un process\nWith(\n    {\n        MyProcess :         Self.Action,\n        MyFilterToApply :   _FilterToApply._DynamicOnStatus,\n        MyCurrentStatus :   Self.SourceStatusesData\n    },\n\n    //Prepare le filtre sur les type de demandes sur lesquels l'action est applicable\n    ClearCollect(ccValidForTypeDemande,\n        Distinct(\n            Filter(_TypeDemandeConfigTable,Self.Action in Actions),\n            Type\n        )\n    );\n\n    //Reinitialisation des contrôle de choix ou d'entrée du conteneur lié au Processus\n    Reset(dtePromEnvoiDate_M);\n\n    //Preparation de la selection par defaut de toutes les demandes dans le statut à traiter\n    UpdateIf(ccDemandes,\n                true,\n                {RecordSelected: ThisRecord.StatusKey in MyCurrentStatus.StatusKey}\n    );\n    Select(btnGridClearSelect_M);\n\n    //Preparation du filtre pour les Rangs utilisé dans la gallerie de filtre du container de Process\n    ClearCollect(ccRangFilter,\n        AddColumns( \n            Sort( \n                Distinct(\n                    Filter( ccDemandes,StatusKey in MyCurrentStatus.StatusKey) ,\n                    Rang\n                ),\n            Value\n        ),\n        Selected,false)\n    );\n\n    // Initialisation des variables définissant le contexte d'exécution du processus\n    UpdateContext({\n        vcCurrentProcess:           MyProcess,\n        vcWizardStep :              1,\n        vcWizardCompleted:          false,\n        /* Détermine l'étape à atteindre après la sélection d'une demande dans la liste.\n           À lier au contrôle caché de numérotation de l'étape de sélection présent dans le conteneur du processus.*/\n        vcWizardStepAfterSelect :   numPromEnvoiChoice_M.Value + 1 , \n        \n        vcApplyFilter :             MyFilterToApply,\n        vcApplyFilterOnStatus_V3:   MyCurrentStatus\n    })\n)"
                                     OnUnavailable: =Select(btnGenericActionUnsupported_M)
-                                    SourceStatuses: =[_StatusKey.PromRedaction]
+                                    SourceStatuses: =[_StatusKey.PromRedaction, _StatusKey.DACValidee_GoToNoteGW ]
                                     SourceStatusesData: |-
                                       =ForAll(Self.SourceStatuses As MySourceStatus,
                                           LookUp(_StatutConfigTable,StatusKey=MySourceStatus.Value)
@@ -1711,7 +1711,7 @@ Screens:
                             Properties:
                               AlignInContainer: =AlignInContainer.Center
                               Height: =Parent.Height
-                              Items: =ccTypeDeDemande
+                              Items: =Filter( ccTypeDeDemande, !IsBlank(LookUp(_TypeDemandeConfigTable,Type = Value && _ActionOnList.NewDemande in Actions)))
                               TemplatePadding: =0
                               TemplateSize: =170
                               Visible: =vcCurrentProcess = _ActionOnList.NewDemande
@@ -1724,7 +1724,13 @@ Screens:
                                     FontWeight: =""
                                     OnSelect: |-
                                       =With({
-                                          MyStatusDetail : LookUp(_StatutConfigTable, StatusKey = _StatusKey.DemandeNew)
+                                          MyStatusDetail : 
+                                              Switch(ThisItem.Value,
+                                                  _TypeDemande.DemandeMission ,
+                                                      LookUp(_StatutConfigTable, StatusKey = _StatusKey.DemandeNew),
+                                                  //Default
+                                                      LookUp(_StatutConfigTable, StatusKey = _StatusKey.DemandeNew)
+                                              )
                                           },
                                           // La demande est déjà créée afin d'obtenir le numero ID de la demande et permettre l'ajout de document dès la création
                                           // Si la création est annulée dans l'écran de formulaire, on s'assure alors d'effacer la demande
@@ -2428,7 +2434,7 @@ Screens:
                                 Set(vvUserRole , Self.Selected);
                                 If(vvUserRole.Key = _Acteur.DFA.Key,Set(vvUserSPW, "SPWSG"));
 
-
+                                Select(btnGenericExitProcess_M);
                                 Select(BtnLoadDemandes_M);
                               PaddingBottom: =0
                               PaddingLeft: =0
@@ -2447,7 +2453,207 @@ Screens:
                               FontWeight: =""
                               Height: =20
                               Icon: ="Flash"
-                              OnSelect: "=/*######### GRID DATA REFRESH CONTROLLER #######################################\nBouton technique centralisant le rechargement complet du FluentDetailList.\n\n    Son OnSelect est appelé depuis différents points de l'application afin de\n    garantir un comportement de rafraîchissement cohérent et d'éviter la duplication\n    de code :\n    • OnVisible de l'écran\n    • Après des opérations de masse (btnBulk...)\n    • À la fin de certains traitements métier (btnProcessDo...)\n    • En mode debug (ex. changement de rôle ou validation d'un scénario)\n\n    Lors d'un rafraîchissement :\n        • l'état de tri de la gille est initialisé \n        • Les données sont chargées depuis SharePoint dans une collection locale\n        • Les règles d'accès liées au rôle et au périmètre SPW sont appliquées\n        • Les métadonnées d'affichage sont pré-calculées\n        • La configuration des colonnes est adaptée au rôle courant\n        • Toute sélection active est réinitialisée\n\n    Le FluentDetailList travaille ensuite exclusivement sur les collections locales.\n    Les filtres, recherches et tris interactifs sont effectués dans la propriété\n    Items du contrôle sans réinterroger SharePoint, ce qui améliore les performances\n    et garantit un comportement cohérent de la grille.\n\n    Le contrôle FluentDetailList est un composant du Power Platform Creator Kit\n    https://learn.microsoft.com/en-us/power-platform/guidance/creator-kit/detailslist\n    Il est utilisé pour l'affichage d'une liste des \"Demandes\"\n###############################################################################*/\n\n/******** Initialisation de l'état de la grille ********************************\n    Les variables vcDemandes... sont nécessaires à la configuration du contrôle FluentDetailList\n    Définit l'état par défaut du FluentDetailList avant le chargement des données.\n    Le tri initial est appliqué sur la date de dernière modification afin de\n        présenter en priorité les demandes les plus récemment mises à jour.\n*******************************************************************************/\nIf(vvDebug, Refresh(AIRH_SPList_Demandes));\n\nUpdateContext({\n    vcDemandesSortField  : _DemandesFieldName.Modified,\n    vcDemandesSortOrder : false\n});\n\n/******** Précharge les demandes accessibles à l'utilisateur. *****************\n    La collection ccDemandes constitue la source de données principale du FluentDetailList.\n    Les règles de visibilité liées aux rôles et aux autorisations sont appliquées\n        dès le chargement afin de ne conserver que les demandes accessibles à l'utilisateur.\n    Les métadonnées utilisées par l'affichage sont également pré-calculées afin\n        d'éviter des traitements répétitifs lors des interactions avec la grille.\n    Remarques : \n        Les recherches, filtres et tris utilisateur sont ensuite effectués sur cette collection\n                locale via la propriété Items du FluentDetailList sans nouvel appel à SharePoint.\n*******************************************************************************/\nClearCollect(ccDemandes,\n    /*---- Logique de Construction de la source de données de la grille : ---------\n        • ShowColumns : sélection des colonnes utiles\n        • Filter : filtrage selon les droits de l'utilisateur\n        • AddColumns : préchargement des métadonnées de type et de statut\n        • AddColumns : enrichissement des données pour l'affichage\n        • DropColumns : nettoyage des colonnes temporaires\n    -------------------------------------------------------------------------*/\n    DropColumns(                    // Nettoie les métadonnées intermédiaires après enrichissement des demandes\n        AddColumns(                 // Construit les attributs d'affichage et d'interaction utilisés par la grille\n            AddColumns(             // Précharge temporairement les métadonnées liées au type et au statut pour éviter des recherches répétées lors de l'enrichissement\n                If(vcCurrentProcess <> _ActionOnList.Archive,\n                    Filter(             // Affiche uniquement les demandes actives accessibles à l'utilisateur selon son rôle et son périmètre SPW\n                        ShowColumns(    // Limite les données chargées aux colonnes utilisées par la grille\n                            AIRH_SPList_Demandes,\n                            // Les colonnes à afficher\n                            ID,Archive,'Type de demande',Lot,'Numéro d''emploi',\n                            'Code ES',SPW,'Département (Abréviation)',Département,Direction,Service,Rang,\n                            'Date de demande du CODI',\n                            'Statut General','Statut Detail',StatusKey,\n                            DateDirReaffFinConsult,\n                            Modifié,'Modifié par'\n                        ),\n                        // Les filtres à appliquer\n                        And( \n                            Archive = false,    // Seules les demandes actives sont affichées -  Exclut les demandes archivées\n                            Or(                 // Les demandes en brouillon sont masquées pour la DAC\n                                vvUserRole.Key <> _Acteur.DAC.Key, \n                                StatusKey <> _StatusKey.DemandeBrouillon\n                            ), \n                            Or(                 // Le périmètre de consultation est limité au SPW de l'utilisateur, sauf pour la DAC\n                                vvUserRole.Key = _Acteur.DAC.Key,\n                                SPW = vvUserSPW\n                            )\n                        )\n                    ),\n                    Filter(             // Affiche uniquement les demandes actives accessibles à l'utilisateur selon son rôle et son périmètre SPW\n                        ShowColumns(    // Limite les données chargées aux colonnes utilisées par la grille\n                            AIRH_SPList_Demandes,\n                            // Les colonnes à afficher\n                            ID,Archive,'Type de demande',Lot,'Numéro d''emploi',\n                            'Code ES',SPW,'Département (Abréviation)',Département,Direction,Service,Rang,\n                            'Date de demande du CODI',\n                            'Statut General','Statut Detail',StatusKey,\n                            DateDirReaffFinConsult,\n                            Modifié,'Modifié par'\n                        ),\n                        // Les filtres à appliquer\n                        And( \n                            Not(IsBlank(txtArchiveEmploi_M.Text)),\n                            Archive = true,\n                            StartsWith( NumEmploi,txtArchiveEmploi_M.Text), \n                            Or(                 // Les demandes en brouillon sont masquées pour la DAC\n                                vvUserRole.Key <> _Acteur.DAC.Key, \n                                StatusKey <> _StatusKey.DemandeBrouillon\n                            ), \n                            Or(                 // Le périmètre de consultation est limité au SPW de l'utilisateur, sauf pour la DAC\n                                vvUserRole.Key = _Acteur.DAC.Key,\n                                SPW = vvUserSPW\n                            )\n                        )\n                    ) \n                    \n                )As MyDemandesRawData,\n                // Les métadonnées à précharger\n                MyTypeInfo ,    // Précharge la configuration du type de demande\n                    LookUp(_TypeDemandeConfigTable, Type = MyDemandesRawData.TypeDemande.Value),\n                MyStatusInfo ,  // Précharge la configuration du statut de la demande\n                    LookUp(_StatutConfigTable,StatusKey = MyDemandesRawData.StatusKey)\n            ) As MyDemandes,\n            // Les attributs à ajouter\n            // • Attributs d'affichage du type de demande\n            TypeDemandeValue ,      // Libellé du type de demande\n                MyDemandes.TypeDemande.Value,\n            TypeDemandeIcon,        // Type de demande enrichi avec son indicateur visuel de couleur\n                MyDemandes.MyTypeInfo.Icon & MyDemandes.TypeDemande.Value,\n            TypeDemandeColor,       // Couleur associée au type de demande\n                MyDemandes.MyTypeInfo.ColorHex,\n            // • Attributs liés aux actions attendues\n            ActionOwner,            // Acteur responsable de la prochaine action avec indicateur d'action immédiate si requis\n                Switch(\n                    MyDemandes.MyStatusInfo.ActionOwner.Key, \n                    _Acteur.DAC.Key, If(vvUserRole.Key = _Acteur.DAC.Key && MyDemandes.MyStatusInfo.ActionRequired, \"⚡\") & _Acteur.DAC.Text, \n                    _Acteur.DFA.Key, If(vvUserRole.Key = _Acteur.DFA.Key && MyDemandes.MyStatusInfo.ActionRequired, \"⚡\") &_Acteur.DFA.Text, \n                    \"\"\n                ),\n            ActionOwnerColor,       // Couleur associée à l'acteur responsable\n                Switch(\n                    MyDemandes.MyStatusInfo.ActionOwner.Key, \n                    _Acteur.DAC.Key, _Acteur.DAC.ColorHex, \n                    _Acteur.DFA.Key, _Acteur.DFA.ColorHex, \n                    \"rgb(0, 0, 0)\"\n                ),\n            // • Attributs d'information\n            ModifiedBy,             // Nom du dernier utilisateur ayant modifié la demande\n                MyDemandes.Editor.DisplayName,\n            // • Attributs de suivi du processus\n            StatutSortOrder,        // Ordre de tri représentant la progression de la demande dans le processus\n                MyDemandes.MyStatusInfo.StatutGeneral_SortOrder & MyDemandes.MyStatusInfo.StatusDetail_SortOrder,\n            StatutProgressBar,      // Représentation visuelle de l'avancement de la demande dans le processus (▰▰▰▰▰▰▰✔)\n                MyDemandes.MyStatusInfo.StatutProgressBar,\n            StatutEcheance ,        // Échéance ou jalon métier associé à certains statuts\n                Switch(MyDemandes.StatusKey,\n                    _StatusKey.DirReaffConsult,MyDemandes.DateDirReaffFinConsult,\n                    Blank()\n                ),\n            // • Attributs techniques FluentDetailList\n            RecordSelected  ,       // Permet de forcer la sélection d'une ligne dans le FluentDetailList (non sélectionnée par défaut)\n                false,\n            expand,                 // Permet d'afficher une demande sur plusieurs lignes dans le FluentDetailList (vue compacte par défaut)\n                false\n        ),\n        // Les colonnes à oublier\n        MyStatusInfo,MyTypeInfo,Editor,Archive,TypeDemande\n    )\n);\n\n\n/******** Construit la configuration du FluentDetailList adaptée au rôle courant. ************\n    Le catalogue de référence contient l'ensemble des colonnes disponibles ainsi que leurs propriétés d'affichage (v*sibilité, tri, largeur, comporteme*t...).\n    Seules les colonnes autorisées pour le rôle de l'utilisateur sont conservées.\n    Cette configuration sert ensuite de source unique pou* le rendu de la grille.\n********************************************************************************************/\nClearCollect(ccDetailsListColumnsConfig,\n    DropColumns(\n        Filter(\n            _tblDemandesFieldCatalog, \n            vvUserRole.Key in View\n        ),\n        View\n    )\n);\n\n/******** Reset selection ***************************************************************\n    Force la suppression de toute sélection résiduelle après le rechargement de la grille \n**************************************************************************************/\nSelect(btnGridClearSelect_M); "
+                              OnSelect: |-
+                                =/*######### GRID DATA REFRESH CONTROLLER #######################################
+                                Bouton technique centralisant le rechargement complet du FluentDetailList.
+
+                                    Son OnSelect est appelé depuis différents points de l'application afin de
+                                    garantir un comportement de rafraîchissement cohérent et d'éviter la duplication
+                                    de code :
+                                    • OnVisible de l'écran
+                                    • Après des opérations de masse (btnBulk...)
+                                    • À la fin de certains traitements métier (btnProcessDo...)
+                                    • En mode debug (ex. changement de rôle ou validation d'un scénario)
+
+                                    Lors d'un rafraîchissement :
+                                        • l'état de tri de la gille est initialisé 
+                                        • Les données sont chargées depuis SharePoint dans une collection locale
+                                        • Les règles d'accès liées au rôle et au périmètre SPW sont appliquées
+                                        • Les métadonnées d'affichage sont pré-calculées
+                                        • La configuration des colonnes est adaptée au rôle courant
+                                        • Toute sélection active est réinitialisée
+
+                                    Le FluentDetailList travaille ensuite exclusivement sur les collections locales.
+                                    Les filtres, recherches et tris interactifs sont effectués dans la propriété
+                                    Items du contrôle sans réinterroger SharePoint, ce qui améliore les performances
+                                    et garantit un comportement cohérent de la grille.
+
+                                    Le contrôle FluentDetailList est un composant du Power Platform Creator Kit
+                                    https://learn.microsoft.com/en-us/power-platform/guidance/creator-kit/detailslist
+                                    Il est utilisé pour l'affichage d'une liste des "Demandes"
+                                ###############################################################################*/
+
+                                /******** Initialisation de l'état de la grille ********************************
+                                    Les variables vcDemandes... sont nécessaires à la configuration du contrôle FluentDetailList
+                                    Définit l'état par défaut du FluentDetailList avant le chargement des données.
+                                    Le tri initial est appliqué sur la date de dernière modification afin de
+                                        présenter en priorité les demandes les plus récemment mises à jour.
+                                *******************************************************************************/
+                                If(vvDebug, Refresh(AIRH_SPList_Demandes));
+
+                                UpdateContext({
+                                    vcDemandesSortField  : _DemandesFieldName.Modified,
+                                    vcDemandesSortOrder : false
+                                });
+
+                                /******** Précharge les demandes accessibles à l'utilisateur. *****************
+                                    La collection ccDemandes constitue la source de données principale du FluentDetailList.
+                                    Les règles de visibilité liées aux rôles et aux autorisations sont appliquées
+                                        dès le chargement afin de ne conserver que les demandes accessibles à l'utilisateur.
+                                    Les métadonnées utilisées par l'affichage sont également pré-calculées afin
+                                        d'éviter des traitements répétitifs lors des interactions avec la grille.
+                                    Remarques : 
+                                        Les recherches, filtres et tris utilisateur sont ensuite effectués sur cette collection
+                                                locale via la propriété Items du FluentDetailList sans nouvel appel à SharePoint.
+                                *******************************************************************************/
+                                ClearCollect(ccDemandes,
+                                    /*---- Logique de Construction de la source de données de la grille : ---------
+                                        ShowColumns : sélection des colonnes utiles
+                                        Filter : filtrage selon les droits de l'utilisateur
+                                        AddColumns : préchargement des métadonnées de type et de statut
+                                        AddColumns : enrichissement des données pour l'affichage
+                                        DropColumns : nettoyage des colonnes temporaires
+                                    -------------------------------------------------------------------------*/
+                                    DropColumns(                    // Nettoie les métadonnées intermédiaires après enrichissement des demandes
+                                        AddColumns(                 // Construit les attributs d'affichage et d'interaction utilisés par la grille
+                                            AddColumns(             // Précharge temporairement les métadonnées liées au type et au statut pour éviter des recherches répétées lors de l'enrichissement
+                                                 ShowColumns(    // Limite les données chargées aux colonnes utilisées par la grille
+                                                    If(vcCurrentProcess <> _ActionOnList.Archive,
+                                                        // Affiche uniquement les demandes actives accessibles à l'utilisateur selon son rôle et son périmètre SPW
+                                                        Filter(
+                                                            Filter(AIRH_SPList_Demandes,
+                                                                // Les filtres delegables à appliquer
+                                                                // Seules les demandes actives sont affichées -  Exclut les demandes archivées
+                                                                Archive = false,
+                                                                // Le périmètre de consultation est limité au SPW de l'utilisateur, sauf pour la DAC   
+                                                                Or(                 
+                                                                    vvUserRole.Key = _Acteur.DAC.Key,
+                                                                    SPW = vvUserSPW
+                                                                )
+                                                            ),
+                                                            // Les filtres non delegables à appliquer
+                                                            // Les demandes en brouillon sont masquées pour la DAC
+                                                            vvUserRole.Key <> _Acteur.DAC.Key
+                                                            || StatusKey <> _StatusKey.DemandeBrouillon
+                                                        ),
+
+                                                        //@Else : recherche dans les archives
+                                                        Filter(    
+                                                            Filter(AIRH_SPList_Demandes,
+                                                                // Les filtres delegables à appliquer
+                                                                // Il faut que le numero d'emploi à rechercher soit rempli
+                                                                Not(IsBlank(txtArchiveEmploi_M.Text)),
+                                                                // On recherche uniquement dans les archives
+                                                                Archive = true,
+                                                                // La recherche est basée sur les numero d'emploi commençant par le critère de recherche fourni par l'uitilisateur
+                                                                StartsWith( NumEmploi,txtArchiveEmploi_M.Text),
+                                                                // Le périmètre de consultation est limité au SPW de l'utilisateur, sauf pour la DAC
+                                                                Or(                 
+                                                                    vvUserRole.Key = _Acteur.DAC.Key,
+                                                                    SPW = vvUserSPW
+                                                                )                                
+                                                            ),
+                                                            // Les filtres non delegables à appliquer
+                                                            // Les demandes en brouillon sont masquées pour la DAC
+                                                            vvUserRole.Key <> _Acteur.DAC.Key
+                                                            || StatusKey <> _StatusKey.DemandeBrouillon
+                                                            )
+                                                    ),
+                                                    // Les colonnes à afficher
+                                                    ID,Archive,'Type de demande',Lot,'Numéro d''emploi',
+                                                    AgentConcerne , AgentConcerne_Ulis,CODICandidatRetenu,CODICandidatRetenu_Ulis,DirReaffCandidatRetenu,DirReaffCandidatRetenu_Ulis,
+                                                    'Code ES',SPW,'Département (Abréviation)',Département,Direction,Service,Rang,'Résidence administrative (RA)',
+                                                    'Date de demande du CODI',
+                                                    'Statut General','Statut Detail',StatusKey,
+                                                    DateDirReaffFinConsult,
+                                                    Modifié,'Modifié par'  
+                                                )As MyDemandesRawData,
+                                                // Les métadonnées à précharger
+                                                MyTypeInfo ,    // Précharge la configuration du type de demande
+                                                    LookUp(_TypeDemandeConfigTable, Type = MyDemandesRawData.TypeDemande.Value),
+                                                MyStatusInfo ,  // Précharge la configuration du statut de la demande
+                                                    LookUp(_StatutConfigTable,StatusKey = MyDemandesRawData.StatusKey)
+                                            ) As MyDemandes,
+                                            // Les attributs à ajouter
+                                            // Attributs d'affichage du type de demande
+                                            TypeDemandeValue ,      // Libellé du type de demande
+                                                MyDemandes.TypeDemande.Value,
+                                            TypeDemandeIcon,        // Type de demande enrichi avec son indicateur visuel de couleur
+                                                MyDemandes.MyTypeInfo.Icon & MyDemandes.TypeDemande.Value,
+                                            TypeDemandeColor,       // Couleur associée au type de demande
+                                                MyDemandes.MyTypeInfo.ColorHex,
+                                            // Attributs liés aux actions attendues
+                                            ActionOwner,            // Acteur responsable de la prochaine action avec indicateur d'action immédiate si requis
+                                                Switch(
+                                                    MyDemandes.MyStatusInfo.ActionOwner.Key, 
+                                                    _Acteur.DAC.Key, If(vvUserRole.Key = _Acteur.DAC.Key && MyDemandes.MyStatusInfo.ActionRequired, "⚡") & _Acteur.DAC.Text, 
+                                                    _Acteur.DFA.Key, If(vvUserRole.Key = _Acteur.DFA.Key && MyDemandes.MyStatusInfo.ActionRequired, "⚡") &_Acteur.DFA.Text, 
+                                                    ""
+                                                ),
+                                            ActionOwnerColor,       // Couleur associée à l'acteur responsable
+                                                Switch(
+                                                    MyDemandes.MyStatusInfo.ActionOwner.Key, 
+                                                    _Acteur.DAC.Key, _Acteur.DAC.ColorHex, 
+                                                    _Acteur.DFA.Key, _Acteur.DFA.ColorHex, 
+                                                    "rgb(0, 0, 0)"
+                                                ),
+                                            // Attributs d'information
+                                            ModifiedBy,             // Nom du dernier utilisateur ayant modifié la demande
+                                                MyDemandes.Editor.DisplayName,
+                                            AgentConcerneDisplayName , 
+                                                Switch(MyDemandes.TypeDemande.Value,
+                                                    _TypeDemande.DemandeMission,
+                                                        MyDemandes.AgentConcerne.DisplayName,
+                                                    //Default
+                                                        Coalesce( MyDemandes.CODICandidatRetenu.DisplayName,MyDemandes.DirReaffCandidatRetenu.DisplayName)
+                                                ),
+                                            AgentConcerneUlis , 
+                                                Switch(MyDemandes.TypeDemande.Value,
+                                                    _TypeDemande.DemandeMission,
+                                                        MyDemandes.AgentConcerne_Ulis,
+                                                    //Default
+                                                        Coalesce(MyDemandes.CODICandidatRetenu_Ulis,MyDemandes.DirReaffCandidatRetenu_Ulis)
+                                                ),
+                                            // Attributs de suivi du processus
+                                            StatutSortOrder,        // Ordre de tri représentant la progression de la demande dans le processus
+                                                MyDemandes.MyStatusInfo.StatutGeneral_SortOrder & MyDemandes.MyStatusInfo.StatusDetail_SortOrder,
+                                            StatutProgressBar,      // Représentation visuelle de l'avancement de la demande dans le processus (▰▰▰▰▰▰▰✔)
+                                                MyDemandes.MyStatusInfo.StatutProgressBar,
+                                            StatutEcheance ,        // Échéance ou jalon métier associé à certains statuts
+                                                Switch(MyDemandes.StatusKey,
+                                                    _StatusKey.DirReaffConsult,MyDemandes.DateDirReaffFinConsult,
+                                                    Blank()
+                                                ),
+                                            // Attributs techniques FluentDetailList
+                                            RecordSelected  ,       // Permet de forcer la sélection d'une ligne dans le FluentDetailList (non sélectionnée par défaut)
+                                                false,
+                                            expand,                 // Permet d'afficher une demande sur plusieurs lignes dans le FluentDetailList (vue compacte par défaut)
+                                                false
+                                        ),
+                                        // Les colonnes à oublier
+                                        MyStatusInfo,MyTypeInfo,Editor,Archive,TypeDemande,AgentConcerne,AgentConcerne_Ulis,CODICandidatRetenu,CODICandidatRetenu_Ulis,DirReaffCandidatRetenu,DirReaffCandidatRetenu_Ulis
+                                    )
+                                );
+
+                                /******** Construit la configuration du FluentDetailList adaptée au rôle courant. ************
+                                    Le catalogue de référence contient l'ensemble des colonnes disponibles ainsi que leurs propriétés d'affichage (v*sibilité, tri, largeur, comporteme*t...).
+                                    Seules les colonnes autorisées pour le rôle de l'utilisateur sont conservées.
+                                    Cette configuration sert ensuite de source unique pou* le rendu de la grille.
+                                ********************************************************************************************/
+                                ClearCollect(ccDetailsListColumnsConfig,
+                                    DropColumns(
+                                        Filter(
+                                            _tblDemandesFieldCatalog, 
+                                            vvUserRole.Key in View
+                                        ),
+                                        View
+                                    )
+                                );
+
+                                /******** Reset selection ***************************************************************
+                                    Force la suppression de toute sélection résiduelle après le rechargement de la grille 
+                                **************************************************************************************/
+                                Select(btnGridClearSelect_M);
                               PaddingBottom: =5
                               PaddingLeft: =12
                               PaddingRight: =12
@@ -2555,6 +2761,54 @@ Screens:
                   X: =40
                   Y: =40
                 Children:
+                  - ctnProcessVertical_M:
+                      Control: GroupContainer@1.5.0
+                      Variant: ManualLayout
+                      Properties:
+                        FillPortions: =0
+                        LayoutMinHeight: =16
+                        LayoutMinWidth: =16
+                        Visible: =vcCurrentProcess in [ _ActionOnList.Finaliser, _ActionOnList.DACValider,_ActionOnList.DirAudition,_ActionOnList.CODIDecision,_ActionOnList.PromReception]
+                        Width: =40
+                      Children:
+                        - HtmlText1:
+                            Control: HtmlViewer@2.1.0
+                            Properties:
+                              Color: =RGBA(255, 255, 255, 1)
+                              DisabledFill: =RGBA(255, 255, 255, 1)
+                              Fill: =App.Theme.Colors.Darker10
+                              Height: =Parent.Height
+                              HtmlText: |-
+                                =With({MyText : "Process : " & vcCurrentProcess},
+                                "<div style='
+                                    position:absolute;
+                                    top:50%;
+                                    left:50%;
+                                    transform:translate(-50%,-50%) rotate(-90deg);
+                                    transform-origin:center;
+                                    white-space:nowrap;
+                                    color:white;
+                                    font-family:Segoe UI;
+                                    font-size:20px;
+                                    font-weight:600;
+                                '>
+                                    " & MyText& "</div>"
+                                )
+                              PaddingBottom: =0
+                              PaddingLeft: =0
+                              PaddingRight: =0
+                              PaddingTop: =0
+                              Size: =20
+                              Width: =40
+                              Y: =4
+                        - Icon1:
+                            Control: ModernIcon@1.1.1
+                            Properties:
+                              Icon: ="DismissCircle"
+                              IconColor: =Color.White
+                              OnSelect: =Select(btnGenericExitProcess_M)
+                              X: =4
+                              Y: =8
                   - ctnProcess_M:
                       Control: GroupContainer@1.5.0
                       Variant: ManualLayout
@@ -2776,6 +3030,7 @@ Screens:
                                                         // Récupère les catégories documentaires configurées pour le statut de la première demande.
                                                         LookUp(_StatutConfigTable, StatusKey = MyFirstDemande.StatusKey).DocumentCategory 
                                                             As MyCurrentCategory,
+                                                        MyCurrentCategory in LookUp(_TypeDemandeConfigTable, Type =  MyFirstDemande.TypeDemandeValue).DocumentCategory,
                                                         // Compte les demandes dont la configuration contient également la catégorie en cours d'évaluation.
                                                         CountIf(
                                                             MySelectedDemande As MyCurrentDemande,
@@ -2821,6 +3076,7 @@ Screens:
                                                 RadiusBottomRight: =4
                                                 RadiusTopLeft: =4
                                                 RadiusTopRight: =4
+                                                Size: =11
                                                 Text: =ThisItem.Value
                                                 VerticalAlign: =VerticalAlign.Middle
                                                 Width: =250
@@ -2922,6 +3178,7 @@ Screens:
                                     PaddingLeft: =8
                                     PaddingRight: =8
                                     PaddingTop: =8
+                                    Visible: =!ctnPromEnvoiSelect_M.Visible
                                     Width: =414
                                     Y: =40
                                   Children:
@@ -3036,6 +3293,84 @@ Screens:
                                                 Size: =12
                                                 Text: =ThisItem.Value
                                                 Width: =Parent.TemplateWidth
+                              - ctnPromEnvoiSelect_M:
+                                  Control: GroupContainer@1.5.0
+                                  Variant: AutoLayout
+                                  Properties:
+                                    AlignInContainer: =AlignInContainer.SetByContainer
+                                    BorderStyle: =BorderStyle.None
+                                    FillPortions: =0
+                                    Height: =50
+                                    LayoutAlignItems: =LayoutAlignItems.Center
+                                    LayoutDirection: =LayoutDirection.Horizontal
+                                    PaddingBottom: =8
+                                    PaddingLeft: =8
+                                    PaddingRight: =8
+                                    PaddingTop: =8
+                                    Visible: =tabTypeDemande_M.Selected.Type in [_TypeDemande.DemandeMission]
+                                    Width: =414
+                                    Y: =40
+                                  Children:
+                                    - numPromEnvoi_Select_M:
+                                        Control: ModernNumberInput@1.1.2
+                                        Properties:
+                                          Default: =1
+                                          DisplayMode: =DisplayMode.View
+                                          LayoutMinHeight: =16
+                                          LayoutMinWidth: =16
+                                          Width: =0
+                                    - lblPromEnvoiSelect_M:
+                                        Control: ModernText@1.0.0
+                                        Properties:
+                                          BorderColor: =App.Theme.Colors.Darker10
+                                          BorderStyle: =BorderStyle.Solid
+                                          BorderThickness: =0
+                                          Color: =If(vcWizardStep= numPromEnvoi_Select_M.Value ,  App.Theme.Colors.Darker10, Color.Silver)
+                                          FontWeight: =FontWeight.Bold
+                                          LayoutMinHeight: =16
+                                          LayoutMinWidth: =16
+                                          PaddingBottom: =3
+                                          PaddingTop: =3
+                                          Size: =14
+                                          Text: |-
+                                            =With({MyStepNumber : numPromEnvoi_Select_M.Value},
+                                                Switch(MyStepNumber,
+                                                    1,_Emoji._1,
+                                                    2,_Emoji._2,
+                                                    3,_Emoji._3,
+                                                    4,_Emoji._4,
+                                                    5,_Emoji._5,
+                                                    6,_Emoji._6
+                                                )
+                                                & If(vcWizardStep > MyStepNumber , "✅","")  
+                                                & " Sélectionner les demandes"
+                                            )
+                                          Width: =Parent.Width - Parent.PaddingLeft - Parent.PaddingRight - btnPromEnvoiSelectAll_M.Width
+                                    - btnPromEnvoiSelectAll_M:
+                                        Control: ModernButton@1.0.0
+                                        Properties:
+                                          Align: =Align.Center
+                                          FontWeight: =FontWeight.Bold
+                                          Height: =24
+                                          Italic: =true
+                                          Layout: =ButtonLayout.TextOnly
+                                          OnSelect: |-
+                                            =UpdateContext({vcDemandesEvent:"SetSelection"&Text(Rand())});
+                                            UpdateContext({
+                                                vcWizardStep: numPromEnvoi_Select_M.Value + 1
+                                            });
+                                          PaddingBottom: =5
+                                          PaddingLeft: =5
+                                          PaddingRight: =12
+                                          PaddingTop: =5
+                                          RadiusBottomLeft: =4
+                                          RadiusBottomRight: =4
+                                          RadiusTopLeft: =4
+                                          RadiusTopRight: =4
+                                          Size: =12
+                                          Text: ="Tout Sélectionner"
+                                          VerticalAlign: =VerticalAlign.Middle
+                                          Width: =120
                               - ctnPromEnvoiDate_M:
                                   Control: GroupContainer@1.5.0
                                   Variant: AutoLayout
@@ -3139,7 +3474,7 @@ Screens:
                                           DisplayMode: =If(vcWizardStep = numPromEnvoiSave_M.Value ,DisplayMode.Edit, DisplayMode.Disabled)
                                           FontWeight: =FontWeight.Bold
                                           Layout: =ButtonLayout.TextOnly
-                                          OnSelect: "=With({\n        // Statut cible \n        //(à priori déclaré sur le bouton de lancement du processus)\n        MyNextStatus:        cmpActBtnPromEnvoi_M.NextStatusData,\n        // Statuts depuis lesquels le processus peut être exécuté \n        // (à priori déclaré sur le bouton de lancement du processus)\n        // (utilisés plus loin pour maintenir le filtre après traitement)\n        MySourceStatuses :  cmpActBtnPromEnvoi_M.SourceStatusesData\n    },\n\n    // # Applique à toutes les demandes sélectionnées\n    //      - le changement de statut  \n    //      - les champs d'entrée complémentaires\n    ForAll(dlstDemandes_M.SelectedItems,\n        Patch(AIRH_SPList_Demandes,\n            ShowColumns( ThisRecord,ID),\n            {\n                StatusKey:          MyNextStatus.StatusKey,\n                'Statut Detail':    MyNextStatus.StatutDetail,\n                'Statut General':   MyNextStatus.StatutGeneral\n            },\n            {\n                DatePromSend: dtePromEnvoiDate_M.SelectedDate\n            }\n        )        \n    );\n\n    Concurrent(\n        // # envoi de notification pour cette action\n        ForAll(\n            // Envoi des notifications regroupées par SPW afin d'éviter l'envoi d'un email par demande\n            Distinct(dlstDemandes_M.SelectedItems,SPW) As MyCurrentSpw,\n            With({MyDemandeSPW : \n                    Filter(dlstDemandes_M.SelectedItems,SPW = MyCurrentSpw.Value)\n                },\n                With(\n                    {\n                        MyTypeDemande :     First(MyDemandeSPW).TypeDemandeValue,\n                        MyNbDemandes :      Value(CountRows(MyDemandeSPW)),\n                        MySpw :             MyCurrentSpw.Value,\n                        MyListeEmploiHtml : Concat( MyDemandeSPW,\"<li>\" & NumEmploi & \"</li>\" & Char(10) ),\n                        MyRecipients :      _DFAEmailList(MyCurrentSpw.Value)\n                    },\n                    If(IsBlank(MyRecipients),\n                        // Aucune liste DFA configurée pour ce SPW ou pour la DAC\n                        Notify(_txtMessage.NoRecipient, NotificationType.Warning,5000),\n                        // Envoi standard\n                        Office365Outlook.SendEmailV2(\n                            // To  : distribution list\n                            MyRecipients,\n                            // Subject: notification métier                   \n                            _txtMessage.EmailSubjectPrefix \n                                &   \"Les arrêtés sont partis à la signature de l'Autorité\" ,     \n                            // Body: informations détaillées\n                            \"<p>Bonjour,</p> \" \n                                & \"<i>[\" & MyTypeDemande & \"]: </i> Les arrêtés sont partis à la signature de l'Autorité pour les emplois suivants:\"\n                                & \"<p><strong>\" & MySpw &\"</strong></p>\n                                    <ul>\"\n                                    & MyListeEmploiHtml\n                                    &\"</ul>\"                                      \n                            & _txtMessage.EmailFooter \n                        );\n                    )\n                )\n            )\n        );\n\n        ,       \n        // # Trace chaque changement de statut dans l'historique\n        fxLogStatusHistory(\n            ShowColumns(dlstDemandes_M.SelectedItems,ID,NumEmploi),\n            MyNextStatus.StatusKey,\n            vvUserRole.Key\n        );\n    );\n\n    // Confirmation utilisateur du traitement réalisé\n    Notify(\n        \"Les arrêtés sont partis à la signature de l'Autorité pour \" & CountRows(dlstDemandes_M.SelectedItems) & \" demande(s)\" ,\n        NotificationType.Success,2000\n    );     \n        \n    // Recharge les demandes afin de refléter immédiatement les changements de statut dans l'interface\n    Select(BtnLoadDemandes_M);\n\n    // Marque le processus comme terminé \n    // et adapte le filtre afin d'afficher les demandes dans leur nouveau statut\n    UpdateContext({\n        vcWizardStep:       numPromEnvoiSave_M.Value + 1 ,\n        vcWizardCompleted:  true,\n        \n        // Conservation du mécanisme _DynamicOnStatus : \n        // les demandes restent visibles après traitement,\n        // mais désormais dans leur statut cible\n        vcApplyFilterOnStatus_V3:      Table(MyNextStatus,MySourceStatuses)\n    })\n);\n\n"
+                                          OnSelect: "=With({\n        // Statut cible \n        //(à priori déclaré sur le bouton de lancement du processus)\n        MyNextStatus:        cmpActBtnPromEnvoi_M.NextStatusData,\n        // Statuts depuis lesquels le processus peut être exécuté \n        // (à priori déclaré sur le bouton de lancement du processus)\n        // (utilisés plus loin pour maintenir le filtre après traitement)\n        MySourceStatuses :  cmpActBtnPromEnvoi_M.SourceStatusesData\n    },\n\n    // # Applique à toutes les demandes sélectionnées\n    //      - le changement de statut  \n    //      - les champs d'entrée complémentaires\n    ForAll(dlstDemandes_M.SelectedItems,\n        Patch(AIRH_SPList_Demandes,\n            ShowColumns( ThisRecord,ID),\n            {\n                StatusKey:          MyNextStatus.StatusKey,\n                'Statut Detail':    MyNextStatus.StatutDetail,\n                'Statut General':   MyNextStatus.StatutGeneral\n            },\n            {\n                DatePromSend: dtePromEnvoiDate_M.SelectedDate\n            }\n        )        \n    );\n\n    Concurrent(\n        // # envoi de notification pour cette action\n        ForAll(\n            // Envoi des notifications regroupées par SPW afin d'éviter l'envoi d'un email par demande\n            Distinct(dlstDemandes_M.SelectedItems,SPW) As MyCurrentSpw,\n            With({MyDemandeSPW : \n                    Filter(dlstDemandes_M.SelectedItems,SPW = MyCurrentSpw.Value)\n                },\n                With(\n                    {\n                        MyTypeDemande :     First(MyDemandeSPW).TypeDemandeValue,\n                        MyNbDemandes :      Value(CountRows(MyDemandeSPW)),\n                        MySpw :             MyCurrentSpw.Value,\n                        MyListeItems :  If(First(MyDemandeSPW).TypeDemandeValue = _TypeDemande.DemandeMission , \n                                            ForAll(MyDemandeSPW,\n                                                {Value: AgentConcerneDisplayName & \" (\" & AgentConcerneUlis & \") \" & NumEmploi}\n                                            ),\n                                            ForAll(MyDemandeSPW,\n                                                {Value: NumEmploi & \" (\" & AgentConcerneDisplayName & \" - \" & AgentConcerneUlis &\") \" }\n                                            )\n                                        ),\n                        MyListeEmploiHtml : Concat( MyDemandeSPW,\"<li>\" & NumEmploi & \"</li>\" & Char(10) ),\n                        MyRecipients :      _DFAEmailList(MyCurrentSpw.Value)\n                    },\n                    fxSendNotification(\n                        MyTypeDemande,      // TypeDemande\n                        MySpw,              // Spw\n                        MyRecipients,       // Recipients\n                        MyListeItems,       // MyItems\n                        _Emoji.Envoi,       // Emoji\n                                            // Subject\n                        \"Les arrêtés sont partis à la signature de l'Autorité\",\n                                            // MainMessage\n                        \"Les arrêtés sont partis à la signature de l'Autorité pour les emplois suivants:\",\n                        Blank(),            // Motif\n                        Blank()             // FootNote\n                    )\n                )\n            )\n        );\n\n        ,       \n        // # Trace chaque changement de statut dans l'historique\n        fxLogStatusHistory(\n            ShowColumns(dlstDemandes_M.SelectedItems,ID,NumEmploi),\n            MyNextStatus.StatusKey,\n            vvUserRole.Key\n        );\n    );\n\n    // Confirmation utilisateur du traitement réalisé\n    Notify(\n        \"Les arrêtés sont partis à la signature de l'Autorité pour \" & CountRows(dlstDemandes_M.SelectedItems) & \" demande(s)\" ,\n        NotificationType.Success,2000\n    );     \n        \n    // Recharge les demandes afin de refléter immédiatement les changements de statut dans l'interface\n    Select(BtnLoadDemandes_M);\n\n    // Marque le processus comme terminé \n    // et adapte le filtre afin d'afficher les demandes dans leur nouveau statut\n    UpdateContext({\n        vcWizardStep:       numPromEnvoiSave_M.Value + 1 ,\n        vcWizardCompleted:  true,\n        \n        // Conservation du mécanisme _DynamicOnStatus : \n        // les demandes restent visibles après traitement,\n        // mais désormais dans leur statut cible\n        vcApplyFilterOnStatus_V3:      Table(MyNextStatus,MySourceStatuses)\n    })\n);\n\n"
                                           PaddingBottom: =5
                                           PaddingLeft: =5
                                           PaddingRight: =12
@@ -4043,7 +4378,7 @@ Screens:
                                             )
                                           Placeholder: ="Choisir une date"
                                           Visible: =vcWizardStep >= numCandAudDate_M.Value
-                                          Width: =150
+                                          Width: =160
                               - ctnCandAudSave_M:
                                   Control: GroupContainer@1.5.0
                                   Variant: AutoLayout
@@ -5889,7 +6224,7 @@ Screens:
                                             )
                                           Placeholder: ="Choisir une date"
                                           Visible: =vcWizardStep >= numSendGWDate_M.Value
-                                          Width: =150
+                                          Width: =160
                               - ctnSendGWSave_M:
                                   Control: GroupContainer@1.5.0
                                   Variant: AutoLayout
@@ -6477,7 +6812,7 @@ Screens:
                                           Placeholder: ="20**/**"
                                           TriggerOutput: =TriggerOutput.Delayed
                                           Visible: =vcWizardStep >= 2
-                                          Width: =steCreateLotDirReaffFinConsult_M.Width
+                                          Width: =140
                               - ctnCreateLotDirReaffFinConsult_M:
                                   Control: GroupContainer@1.5.0
                                   Variant: AutoLayout
@@ -6518,7 +6853,7 @@ Screens:
                                           Size: =14
                                           Text: =_Emoji._3 & If(vcWizardStep > 3 , "✅","")  & "Date Fin consultation"
                                           Width: =Parent.Width - Parent.PaddingLeft - Parent.PaddingRight - inpNumLot_M.Width
-                                    - steCreateLotDirReaffFinConsult_M:
+                                    - dteCreateLotDirReaffFinConsult_M:
                                         Control: ModernDatePicker@1.0.2
                                         Properties:
                                           Format: =DatePickerFormat.Short
@@ -6532,7 +6867,7 @@ Screens:
                                             )
                                           Placeholder: ="Choisir une date"
                                           Visible: =vcWizardStep >= 3
-                                          Width: =150
+                                          Width: =160
                               - ctnCreateLotSave_M:
                                   Control: GroupContainer@1.5.0
                                   Variant: AutoLayout
@@ -6590,7 +6925,7 @@ Screens:
                                                                 // Route 'Demande' through the director reaffectation consultation (with end date)
                                                                 {
                                                                     Lot : inpNumLot_M.Text,
-                                                                    DateDirReaffFinConsult: steCreateLotDirReaffFinConsult_M.SelectedDate
+                                                                    DateDirReaffFinConsult: dteCreateLotDirReaffFinConsult_M.SelectedDate
                                                                 },
                                                                 // Route 'Demande' through the standard DV validation pipeline
                                                                 {
@@ -6642,7 +6977,7 @@ Screens:
                                                             ,//@Else
                                                             "Les emplois pour la demande DV ont été sélectionnés. 
                                                             <br>Toute nouvelle demande fera partie d'une demande de DV future. 
-                                                            <br>Les Directeurs en instance de réaffectation peuvent postuler jusqu'au " & steCreateLotDirReaffFinConsult_M.SelectedDate &". 
+                                                            <br>Les Directeurs en instance de réaffectation peuvent postuler jusqu'au " & dteCreateLotDirReaffFinConsult_M.SelectedDate &". 
                                                             <br>Merci de revenir vers nous après cette date. 
                                                             "
                                                         )                
@@ -6732,7 +7067,7 @@ Screens:
                               Width: =Parent.Width
                               X: =(Parent.Width - Self.Width ) /2
                             Children:
-                              - Text5_13:
+                              - txtProcessName_M:
                                   Control: ModernText@1.0.0
                                   Properties:
                                     Align: =Align.Center
@@ -6888,29 +7223,28 @@ Screens:
                                                                     MyTypeDemande :     First(MyDemandeSPW).TypeDemandeValue,
                                                                     MyNbDemandes :      Value(CountRows(MyDemandeSPW)),
                                                                     MySpw :             MyCurrentSpw.Value,
-                                                                    MyListeEmploiHtml : Concat( MyDemandeSPW,"<li>" & NumEmploi & "</li>" & Char(10) ),
+                                                                    MyListeItems :  If(First(MyDemandeSPW).TypeDemandeValue = _TypeDemande.DemandeMission , 
+                                                                                        ForAll(MyDemandeSPW,
+                                                                                            {Value: AgentConcerneDisplayName & " ( " & AgentConcerneUlis & ")"}
+                                                                                        ),
+                                                                                        ForAll(MyDemandeSPW,
+                                                                                            {Value: NumEmploi}
+                                                                                        )
+                                                                                    ),
                                                                     MyRecipients :      _DACEmailList()
                                                                 },
-                                                                If(IsBlank(MyRecipients),
-                                                                    // Aucune liste DFA configurée pour ce SPW ou pour la DAC
-                                                                    Notify(_txtMessage.NoRecipient, NotificationType.Warning,5000),
-                                                                    // Envoi standard
-                                                                    Office365Outlook.SendEmailV2(
-                                                                        // To  : distribution list
-                                                                        MyRecipients,
-                                                                        // Subject: notification métier                   
-                                                                        _txtMessage.EmailSubjectPrefix
-                                                                            &   MyTypeDemande & " : Nouvelle(s) demande(s) envoyée(s) (" & MySpw & ")",    
-                                                                        // Body: informations détaillées
-                                                                        "<p>Bonjour,</p> " 
-                                                                                &    "<p><i>[" & MyTypeDemande & "]: </i></p>
-                                                                                <p>Les demandes suivantes ont été transmises via <b>" & _AppName & "</b></p>"
-                                                                            & "<p><strong>" & MySpw &"</strong></p>
-                                                                                <ul>"
-                                                                                & MyListeEmploiHtml
-                                                                                &"</ul>" 
-                                                                        & _txtMessage.EmailFooter 
-                                                                    );
+                                                                fxSendNotification(
+                                                                    MyTypeDemande,      // TypeDemande
+                                                                    MySpw,              // Spw
+                                                                    MyRecipients,       // Recipients
+                                                                    MyListeItems,       // MyItems
+                                                                    _Emoji.Envoi,       // Emoji
+                                                                                        // Subject
+                                                                    "Nouvelle(s) demande(s) envoyée(s) (" & MySpw & ")",
+                                                                                        // MainMessage
+                                                                    "La demande suivante a été transmise via <b>" & _AppName & "</b></p>",
+                                                                    Blank(),            // Motif
+                                                                    Blank()             // FootNote
                                                                 )
                                                             )
                                                         )
@@ -7092,7 +7426,7 @@ Screens:
                                             vcDemande:              LookUp(AIRH_SPList_Demandes,           ID = dlstDemandes_M.Selected.ID ), // MyDemande.ID générait une erreur de delegation (probable faux positif du compilateur)
                                             // Indique que l’écran est ouvert en mode édition afin d’adapter l’interface et les boutons disponibles
                                             // Remarque : le mode des formulaires est piloté dynamiquement via vcStatutConfig afin de respecter les règles métier liées au statut
-                                            vcScreenIsReadOnly :    false,
+                                            vcScreenIsReadOnly :    !EndsWith( MyDemande.ActionOwner ,vvUserRole.Text),
                                             vcTypeDemandeConfig :   LookUp(_TypeDemandeConfigTable, Type =  MyDemande.TypeDemandeValue),
                                             vcStatutConfig :        LookUp(_StatutConfigTable,      StatusKey = MyDemande.StatusKey),            
                                             vcPosteInformation:     Blank()     
@@ -7117,19 +7451,22 @@ Screens:
                                 *****************************/
                                 If(
                                     And(
-                                        vcCurrentProcess in [_ActionOnList.SendDAC, _ActionOnList.CostraDecision, _ActionOnList.GWDecision,_ActionOnList.DirCandid, _ActionOnList.PromEnvoi] ,
-                                        (vcWizardStep = 1 || vcWizardCompleted)
+                                        vcCurrentProcess in [_ActionOnList.CostraDecision, _ActionOnList.GWDecision,_ActionOnList.DirCandid] ,
+                                        (vcWizardStep = 1)
                                     ),
-                                    'PowerCAT.FluentDetailsList.SelectionType'.None,
-                                    If(
-                                        Or(
+                                        'PowerCAT.FluentDetailsList.SelectionType'.None,
+                                    And(
+                                        vcCurrentProcess in [_ActionOnList.SendDAC, _ActionOnList.CostraDecision, _ActionOnList.GWDecision,_ActionOnList.DirCandid, _ActionOnList.PromEnvoi] ,
+                                        (vcWizardCompleted)
+                                    ),
+                                        'PowerCAT.FluentDetailsList.SelectionType'.None,
+                                    Or(
                                             vcCurrentProcess = _ActionOnList.CostraDecision && radCOSTRAdecisionChoice_M.Selected.Value = _Decision.Refusée,
                                             //[OBSOLETE]vcCurrentProcess = _ActionOnList.CODIDecision && vcWizardStep >= numCODIdecisionSelectSingle_M.Value;
                                             vcCurrentProcess = _ActionOnList.GWDecision && vcWizardStep >= numGwDecisionChoice_M.Value 
-                                        ),
+                                    ),
                                         'PowerCAT.FluentDetailsList.SelectionType'.Single,
                                         'PowerCAT.FluentDetailsList.SelectionType'.Multiple
-                                    )
                                 )
                               Width: =Parent.Width
                               Y: =183
@@ -7360,6 +7697,24 @@ Screens:
                                     FieldName: ="StatutEcheance"
                                     FieldType: ="D"
                                     Order: =25
+                              - AgentConcerne_Ulis1:
+                                  Control: DataField@1.5.0
+                                  Variant: textualColumn
+                                  IsLocked: true
+                                  Properties:
+                                    FieldDisplayName: ="AgentConcerne_Ulis"
+                                    FieldName: ="AgentConcerne_Ulis"
+                                    FieldType: ="s"
+                                    Order: =26
+                              - AgentConcerneDisplayName1:
+                                  Control: DataField@1.5.0
+                                  Variant: textualColumn
+                                  IsLocked: true
+                                  Properties:
+                                    FieldDisplayName: ="AgentConcerneDisplayName"
+                                    FieldName: ="AgentConcerneDisplayName"
+                                    FieldType: ="s"
+                                    Order: =27
                         - btnGridPrev_M:
                             Control: ModernButton@1.0.0
                             Properties:
@@ -7896,3 +8251,50 @@ Screens:
                   Width: '=300 '
                   X: =(Parent.Width - Self.Width)/2
                   Y: =(Parent.Height - Self.Height) / 2
+      - ctnPopupNoMoreITemToPorcess:
+          Control: GroupContainer@1.5.0
+          Variant: ManualLayout
+          Properties:
+            Fill: =Color.Transparent
+            Visible: =!IsBlank( vcCurrentProcess) && dlstDemandes_M.TotalRecords = 0
+            Width: =600
+            X: =(Parent.Width - Self.Width)/2
+            Y: =350
+          Children:
+            - Text3_1:
+                Control: ModernText@1.0.0
+                Properties:
+                  Align: =Align.Center
+                  Color: =RGBA(79, 90, 94, 1)
+                  FontWeight: =FontWeight.Bold
+                  Height: =80
+                  Text: ="Toutes les demandes liées à ce processus ont été traitées"
+                  Width: =500
+                  X: =(Parent.Width - Self.Width)/2
+                  Y: =40
+            - btnDeleteConfirm_F_1:
+                Control: ModernButton@1.0.0
+                Properties:
+                  Align: =Align.Center
+                  BorderColor: =RGBA(255, 255, 255, 1)
+                  BorderStyle: =BorderStyle.Solid
+                  BorderThickness: =2
+                  FontWeight: =FontWeight.Bold
+                  Icon: ="Dismiss"
+                  OnSelect: |+
+                    =Select(btnGenericExitProcess_M)
+
+
+                  PaddingBottom: =5
+                  PaddingLeft: =12
+                  PaddingRight: =12
+                  PaddingTop: =5
+                  RadiusBottomLeft: =4
+                  RadiusBottomRight: =4
+                  RadiusTopLeft: =4
+                  RadiusTopRight: =4
+                  Text: ="Terminer"
+                  VerticalAlign: =VerticalAlign.Middle
+                  Width: =120
+                  X: =(Parent.Width - Self.Width)/2
+                  Y: =136

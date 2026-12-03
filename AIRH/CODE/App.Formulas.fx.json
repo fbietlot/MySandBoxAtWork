@@ -88,7 +88,7 @@ Centralise les métadonnées générales de l’application :
     - son lien d’accès issu de la configuration d’environnement.
 Ces valeurs sont réutilisées dans l’interface, les notifications et les e-mails.
 ###############################################################################*/
-_AppVersion = "0.13.41";;
+_AppVersion = "0.14.30";;
 _AppName = "Promotion Encadrement";;
 _AppLink = vvAppConfig.AppUrl;;
 
@@ -153,16 +153,19 @@ Ce référentiel permet :
     • de configurer les documents autorisés par acteur et par statut.
 ------------------------------------------------------------------------------*/
 _DocumentCategory = {
-    DemandeCODI :   "Décision CODI demande";
-    FichePoste :    "Fiche de poste";
-    Criteres :      "Critères pondérés";
-    ReaffectPV:     "PV désignation réaffectation";
-    NotifGW:        "Notification GW";
-    PVProvisoire:   "PV provisoire";
-    PVDefinitif:    "PV définitif";
-    ArreteDesign:   "Arrêté de désignation signé";
-    ArreteRecept:   "Accusé de réception";
-    ArreteRefusGW:  "Notification de refus GW"
+    DemandeCODI :               "Décision CODI demande";
+    DecisionCODIMission :       "Décision CODI Mission";
+    DecisionCODIMissionSPWOrigine : "Décision CODI Mission (SPW Origine)";
+    DossierReintégration:       "Dossier de réintégration";
+    FichePoste :                "Fiche de poste";
+    Criteres :                  "Critères pondérés";
+    ReaffectPV:                 "PV désignation réaffectation";
+    NotifGW:                    "Notification GW";
+    PVProvisoire:               "PV provisoire";
+    PVDefinitif:                "PV définitif";
+    ArreteDesign:               "Arrêté de désignation signé";
+    ArreteRecept:               "Accusé de réception";
+    ArreteRefusGW:              "Notification de refus GW"
 };;
 
 /*---------------------------------------------------------
@@ -266,8 +269,6 @@ Stratégies :
     • Filtre spécifique
         Le comportement est implémenté directement dans dlstDemandes_M.Items lorsqu’il ne correspond à aucune stratégie générique.
 ------------------------------------------------------------------------------*/
-
-// Listes des valeur possible pour la variable vcApplyFilter qui détermine les filtre appliqué dynamiquement à la liste des Demandes dans dlstDemandes_M
 _FilterToApply = {
     _DynamicOnStatus:     "_DynamicOnStatus"
 };;
@@ -303,7 +304,10 @@ _Acteur = {
                         _DocumentCategory.Criteres;
                         _DocumentCategory.FichePoste;
                         _DocumentCategory.PVDefinitif;
-                        _DocumentCategory.PVProvisoire
+                        _DocumentCategory.PVProvisoire;
+                        _DocumentCategory.DecisionCODIMission;
+                        _DocumentCategory.DecisionCODIMissionSPWOrigine;
+                        _DocumentCategory.DossierReintégration
                     ]
     };
     DAC : {
@@ -316,7 +320,7 @@ _Acteur = {
                         _ActionOnList.DACValider;   _ActionOnForm.DACValidate ;     _ActionOnForm.DACRefuse;
                         _ActionOnList.CreateLot;
                         _ActionOnList.SendNoteGW;
-                        _ActionOnList.CostraDecision;  _ActionOnForm.CostraRefus; // _ActionOnList.CostraAppro;  
+                        _ActionOnList.CostraDecision;  _ActionOnForm.CostraRefus;
                         _ActionOnList.GWDecision;
                         _ActionOnList.CandAppelSend;
                         _ActionOnList.CandSendDFA;
@@ -344,6 +348,7 @@ _TypeDemandeConfigTable =
             Icon: "🟩";     ColorHex: "#22c55e";
             ReasonSource: _FieldSource.List;
             Actions: [
+                _ActionOnList.NewDemande;
                 _ActionOnList.Consulter;    _ActionOnList.Finaliser;    _ActionOnList.Modifier;
                 _ActionOnList.AddDoc;
                 _ActionOnList.SendDAC;      _ActionOnList.DACValider;
@@ -358,13 +363,26 @@ _TypeDemandeConfigTable =
                 _ActionOnList.CandAudit;
                 _ActionOnList.CODIDecision;
                 _ActionOnList.PromRedaction;    _ActionOnList.PromEnvoi;    _ActionOnList.PromReception
-            ]
+            ];
+            DocumentCategory:   [
+                        _DocumentCategory.DemandeCODI;
+                        _DocumentCategory.Criteres;
+                        _DocumentCategory.FichePoste;
+                        _DocumentCategory.ReaffectPV;
+                        _DocumentCategory.NotifGW;
+                        _DocumentCategory.PVDefinitif; 
+                        _DocumentCategory.PVProvisoire;
+                        _DocumentCategory.ArreteDesign;
+                        _DocumentCategory.ArreteRecept;
+                        _DocumentCategory.ArreteRefusGW
+                    ]
         };
         {
             Type: _TypeDemande.DemandeFF;
             Icon: "🟪";     ColorHex: "#a855f7";
             ReasonSource: _FieldSource.List;
             Actions: [
+                _ActionOnList.NewDemande;
                 _ActionOnList.Consulter;    _ActionOnList.Finaliser;    _ActionOnList.Modifier;
                 _ActionOnList.AddDoc;
                 _ActionOnList.SendDAC;      _ActionOnList.DACValider;
@@ -373,6 +391,18 @@ _TypeDemandeConfigTable =
                 _ActionOnList.CandAudit;
                 _ActionOnList.CODIDecision;
                 _ActionOnList.PromRedaction;    _ActionOnList.PromEnvoi;    _ActionOnList.PromReception
+            ];
+            DocumentCategory:   [
+                _DocumentCategory.DemandeCODI;
+                _DocumentCategory.Criteres;
+                _DocumentCategory.FichePoste;
+                _DocumentCategory.ReaffectPV;
+                _DocumentCategory.NotifGW;
+                _DocumentCategory.PVDefinitif; 
+                _DocumentCategory.PVProvisoire;
+                _DocumentCategory.ArreteDesign;
+                _DocumentCategory.ArreteRecept;
+                _DocumentCategory.ArreteRefusGW
             ]
         };
         {
@@ -393,7 +423,22 @@ _TypeDemandeConfigTable =
         {
             Type: _TypeDemande.DemandeMission;
             Icon: "🟫";     ColorHex: "#a16207";
-            ReasonSource: _FieldSource.List
+            ReasonSource: _FieldSource.List;
+            Actions: [
+                _ActionOnList.NewDemande;
+                _ActionOnList.Consulter;    _ActionOnList.Modifier; _ActionOnList.Finaliser;
+                _ActionOnList.AddDoc;
+                _ActionOnList.SendDAC;      _ActionOnList.DACValider;
+                _ActionOnList.PromEnvoi;    _ActionOnList.PromReception
+            ];
+            DocumentCategory:   [
+                _DocumentCategory.DecisionCODIMission;
+                _DocumentCategory.DecisionCODIMissionSPWOrigine;
+                _DocumentCategory.DossierReintégration;
+                _DocumentCategory.ArreteDesign;
+                _DocumentCategory.ArreteRecept;
+                _DocumentCategory.ArreteRefusGW
+            ]
         };
         {
             Type: _TypeDemande.FinMission;
@@ -402,9 +447,6 @@ _TypeDemandeConfigTable =
         }
     );;
     
-
-
-
 // Main Status (high-level)
 _StatusGeneral = {
     Demande:            "Formulaire de demande";
@@ -777,6 +819,7 @@ _StatusKey = {
     DACRefusee:             "DACRefusee";
     DACValidee_WithLot:     "DACValidee_WithLot";
     DACValidee_WithAppel:   "DACValidee_WithAppel";
+    DACValidee_GoToNoteGW:  "DACValidee_GoToNoteGW";
     DACDVEnPrevision:       "DACDVEnPrevision";
 
     //"Directeurs en instance de réaffectation"
@@ -910,7 +953,10 @@ AddColumns(
             DocumentCategory:   [
                                     _DocumentCategory.DemandeCODI;
                                     _DocumentCategory.Criteres;
-                                    _DocumentCategory.FichePoste
+                                    _DocumentCategory.FichePoste;
+                                    _DocumentCategory.DecisionCODIMission;
+                                    _DocumentCategory.DecisionCODIMissionSPWOrigine;
+                                    _DocumentCategory.DossierReintégration
                                 ];
             Actions:            [
                                     _ActionOnForm.Create;
@@ -961,7 +1007,10 @@ AddColumns(
             DocumentCategory:   [
                                     _DocumentCategory.DemandeCODI;
                                     _DocumentCategory.Criteres;
-                                    _DocumentCategory.FichePoste
+                                    _DocumentCategory.FichePoste;
+                                    _DocumentCategory.DecisionCODIMission;
+                                    _DocumentCategory.DecisionCODIMissionSPWOrigine;
+                                    _DocumentCategory.DossierReintégration
                                 ];
             Actions:            [
                                     _ActionOnList.Modifier;
@@ -993,7 +1042,7 @@ AddColumns(
                                     _ActionOnList.Modifier
                                 ];
             Controls:   {
-                            FormGeneralInfo :       { Visible: true ; Mode: FormMode.View };
+                            FormGeneralInfo :       { Visible: true ; Mode: FormMode.Edit };
                             FormNextStep :          { Visible: true ; Mode: FormMode.Edit };
                             crdCommentValidDAC_F :  { Visible: true ; Mode: DisplayMode.Edit }
             };
@@ -1015,7 +1064,10 @@ AddColumns(
             DocumentCategory:   [
                                     _DocumentCategory.DemandeCODI;
                                     _DocumentCategory.Criteres;
-                                    _DocumentCategory.FichePoste
+                                    _DocumentCategory.FichePoste;
+                                    _DocumentCategory.DecisionCODIMission;
+                                    _DocumentCategory.DecisionCODIMissionSPWOrigine;
+                                    _DocumentCategory.DossierReintégration
                                 ];
             Actions:            [
                                     _ActionOnList.Modifier;
@@ -1061,6 +1113,24 @@ AddColumns(
             ActionRequired:     true;
             LinkedTypeDemande:  [
                                     _TypeDemande.DemandeFF
+            ];
+            DocumentCategory:   [];
+            Actions:            [];
+            Controls:   {
+                            FormGeneralInfo :   { Visible: true ; Mode: FormMode.View };
+                            FormNextStep :      { Visible: true ; Mode: FormMode.Edit }
+            };
+            StatusDetail_SortOrder: 10
+        };
+        {
+            StatusKey:          _StatusKey.DACValidee_GoToNoteGW;
+            StatutDetail:       _StatusDetail.PromRedaction;
+            StatutGeneral:      _StatusGeneral.Promotion;
+            ProcessStepKey:     _ProcessStepKey.ArreteRedaction;
+            ActionOwner:        _Acteur.DAC;
+            ActionRequired:     true;
+            LinkedTypeDemande:  [
+                                    _TypeDemande.DemandeMission
             ];
             DocumentCategory:   [];
             Actions:            [];
@@ -1668,6 +1738,8 @@ _DemandesFieldName = {
     TypeDemandeIcon         : "TypeDemandeIcon";
     ActionOwner             : "ActionOwner";
     ActionOwnerColor        : "ActionOwnerColor";
+    AgentConcerneDisplayName: "AgentConcerneDisplayName";
+    AgentConcerne_Ulis :    "AgentConcerne_Ulis";
     StatutSortOrder         : "StatutSortOrder";
     StatutProgressBar       : "StatutProgressBar";
     StatutEcheance          : "StatutEcheance";
@@ -1742,6 +1814,16 @@ _tblDemandesFieldCatalog = [
     };
     {ColName : _DemandesFieldName.Rang;   ColDisplayName:"Rang";
         ColWidth : 50;     ColResizable : false;
+        ColSortable : true;       
+        View : [_Acteur.DAC.Key;_Acteur.DFA.Key] 
+    };
+    {ColName : _DemandesFieldName.AgentConcerneDisplayName;   ColDisplayName:"Agent Concerné";
+        ColWidth : 150;     ColResizable : true;
+        ColSortable : true;       
+        View : [_Acteur.DAC.Key;_Acteur.DFA.Key] 
+    };
+    {ColName : _DemandesFieldName.AgentConcerne_Ulis;   ColDisplayName:"Agent Concerné";
+            ColShowAsSubTextOf:_DemandesFieldName.AgentConcerneDisplayName;
         ColSortable : true;       
         View : [_Acteur.DAC.Key;_Acteur.DFA.Key] 
     };
@@ -1845,7 +1927,7 @@ _txtMessage = {
     ActionUnsupported :
         "Une erreur inattendue s'est produite (Action non supportée)";
     UpdateFailled :
-        "La demande n’a pas pu être mise à jour.";
+        "La demande n’a pas pu être mise à jour. ";
     NoRecipient : "Aucune liste de diffusion DFA n'est configurée pour ce SPW. Le changement est enregistré mais aucune notification n'a pu être envoyée.";
     EmailSubjectPrefix : If(vvAppConfig.ProdEnvironnement; ""; "[TEST] [" & _AppName & "] ");
     EmailFooter : 
@@ -1862,7 +1944,8 @@ _Emoji = {
     _5 : "5️⃣";
     _6 : "6️⃣";
     Refus : "🚫";
-    Approuve : "✅"
+    Approuve : "✅";
+    Envoi : "📨"
 
 };;
 
@@ -1986,3 +2069,108 @@ fxLogStatusHistory(
         )
     )
 };;
+
+
+/**************************************************************************************************
+ * Fonction : fxSendNotification
+ * ------------------------------------------------------------------------------------------------
+ * Envoie une notification métier selon le format standard AIRH.
+ * Centralise la mise en forme du mail, la liste des emplois et la gestion des destinataires.
+ *
+ * Paramètres :
+ * - MyTypeDemande : Type de demande concerné.
+ * - MySpw         : SPW concerné.
+ * - MyRecipients  : Destinataires.
+ * - MyItems       : Liste des numéros d'emploi (ou autres valeurs) concernés.
+ * - MyEmoji       : Emoji affiché dans le sujet et le message (optionnel).
+ * - MySubject     : Sujet spécifique de la notification.
+ * - MyMainMessage : Message principal.
+ * - MyMotif       : Motif complémentaire (optionnel).
+ * - MyFootNote    : Note ajoutée en fin de message (optionnelle).
+ *
+ * Utilisation :
+ *      fxSendNotification(
+ *          First(MyDemandeSPW).TypeDemandeValue;
+ *          MyCurrentSpw.Value;
+ *          _DFAEmailList(MyCurrentSpw.Value);
+ *          MyDemandeSPW.NumEmploi;
+ *          "✍️";
+ *          "Les arrêtés sont partis à la signature de l'Autorité";
+ *          "Les arrêtés sont partis à la signature de l'Autorité pour les emplois suivants :";
+ *          Blank();
+ *          Blank()
+ *      );;
+ **************************************************************************************************/
+
+_TypeNotificationItems := Type(
+    [
+        {Value: Text}
+    ]
+);;
+fxSendNotification(
+    MyTypeDemande: Text;
+    MySpw:         Text;
+    MyRecipients:  Text;
+    MyItems:        _TypeNotificationItems;
+    MyEmoji:       Text;
+    MySubject:     Text;
+    MyMainMessage: Text;
+    MyMotif:       Text;
+    MyFootNote:    Text
+): Void =
+{
+    With(
+        {
+            MyListeItemsHtml:
+                Concat(
+                    MyItems;
+                    "<li>" & Value & "</li>" & Char(10)
+                );
+            MyEmojiPrefix:
+                If(
+                    IsBlank(MyEmoji);
+                    "";
+                    MyEmoji & " "
+                )
+        };
+        If(
+            IsBlank(MyRecipients);
+
+            // Avertit le maker lorsqu'aucun destinataire n'est défini
+            Notify(
+                _txtMessage.NoRecipient;
+                NotificationType.Warning;
+                5000
+            );
+
+            // Envoie la notification selon le format standard AIRH
+            Office365Outlook.SendEmailV2(
+                MyRecipients;
+
+                // Construit le sujet à partir du contexte et du contenu de la notification
+                _txtMessage.EmailSubjectPrefix
+                    & MyEmojiPrefix
+                    & MyTypeDemande
+                    & ": "
+                    & MySubject;
+
+                // Construit le corps du mail selon la mise en forme standard AIRH
+                "<p>Bonjour,</p>"
+                    & "<p><i><u>Concerne : [" & MyTypeDemande & "]</u></i></p>"
+                    & "<p>" & MyEmojiPrefix & MyMainMessage & "</p>"
+                    & "<p><strong>" & MySpw & "</strong></p>"
+                    & "<ul>"
+                    & MyListeItemsHtml
+                    & "</ul>"
+                    & If(
+                        !IsBlank(MyMotif);
+                        "<p><u>Motif : </u></p>"
+                            & "<p><i>" & MyMotif & "</i></p>"
+                    )
+                    & MyFootNote
+                    & _txtMessage.EmailFooter
+            )
+        )
+    )
+};;
+
